@@ -5,7 +5,9 @@ asks for it, only two small files are read from it, and nothing is written anywh
 """
 
 import csv
+import datetime
 import io
+import os
 import tempfile
 import threading
 import time
@@ -14,6 +16,7 @@ import zipfile
 import requests
 
 from .geo import distance_m, is_valid_position
+from .planner import Planner
 
 CHUNK = 65536
 MAX_STOP_FILE = 40_000_000  # bytes, after unzipping
@@ -185,6 +188,10 @@ class StaticStore:
         self._lines_loaded = None
         self._route_stops = {}
         self._route_stops_loaded = None
+        self.planner = None
+        self._planner_building = False
+        self._planner_failed = None
+        self._zip_path = None
         self.error = None
 
     @property
@@ -211,6 +218,66 @@ class StaticStore:
         if not self.url:
             return "off"
         return "ready" if self._route_stops_loaded is not None else "loading"
+
+    @property
+    def planner_status(self):
+        """Trip planning loads last: off, loading, ready or failed."""
+        if not self.url or not self.s.planner_enabled:
+            return "off"
+        if self.planner is not None and self.planner.day == self._today():
+            return "ready"
+        if self._planner_failed is not None and not self._planner_building:
+            return "failed"
+        return "loading"
+
+    def _today(self):
+        try:
+            from zoneinfo import ZoneInfo
+            return datetime.datetime.fromtimestamp(self.clock(), ZoneInfo(self.s.timezone)).date()
+        except Exception:
+            return datetime.datetime.utcfromtimestamp(self.clock()).date()
+
+    def get_planner(self):
+        """The planner for today, or None while it is not ready (a rebuild starts at midnight)."""
+        if self.planner_status == "ready":
+            return self.planner
+        if self.planner_status == "loading" and self._zip_path and self._loaded is not None:
+            self._start_planner()
+        return None
+
+    def _start_planner(self):
+        with self._lock:
+            if self._planner_building or not self._zip_path or not os.path.exists(self._zip_path):
+                return
+            self._planner_building = True
+        if self.background:
+            threading.Thread(target=self._build_planner, daemon=True).start()
+        else:
+            self._build_planner()
+
+    def _build_planner_now(self):
+        if not self.s.planner_enabled:
+            return
+        with self._lock:
+            self._planner_building = True
+        self._build_planner()
+
+    def _build_planner(self):
+        failed = None
+        try:
+            with self._lock:
+                stops, routes, path = self._stops, self._routes, self._zip_path
+            planner = Planner()
+            with zipfile.ZipFile(path) as archive:
+                planner.build(archive, stops, routes, self._today())
+            with self._lock:
+                self.planner, self._planner_failed = planner, None
+        except Exception:
+            failed = self.clock()
+        with self._lock:
+            self._planner_building = False
+            if failed is not None:
+                self._planner_failed = failed
 
     def ensure(self):
         """Start loading if the data is missing or old. Returns at once."""
@@ -277,10 +344,17 @@ class StaticStore:
     def _run(self):
         error = None
         try:
-            with tempfile.TemporaryFile() as tmp:
-                self._download(tmp)
-                tmp.seek(0)
-                with zipfile.ZipFile(tmp) as archive:
+            with tempfile.NamedTemporaryFile(suffix=".zip", delete=False) as tmp:
+                path = tmp.name
+                try:
+                    self._download(tmp)
+                    tmp.flush()
+                except BaseException:
+                    tmp.close()
+                    os.unlink(path)
+                    raise
+            try:
+                with zipfile.ZipFile(path) as archive:
                     stops = parse_stops(_rows(archive, "stops.txt", MAX_STOP_FILE))
                     try:
                         routes = parse_routes(_rows(archive, "routes.txt", MAX_ROUTE_FILE))
@@ -291,6 +365,15 @@ class StaticStore:
                         self._failed, self.error = None, None
                     self._load_lines(archive)
                     self._load_route_stops(archive)
+                    old, self._zip_path = self._zip_path, path
+                    if old and old != path and os.path.exists(old):
+                        os.unlink(old)
+                    self._planner_failed = None
+                    self._build_planner_now()
+            except BaseException:
+                if self._zip_path != path and os.path.exists(path):
+                    os.unlink(path)
+                raise
         except StaticError as e:
             error = str(e)
         except zipfile.BadZipFile:

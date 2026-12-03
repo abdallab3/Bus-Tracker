@@ -28,6 +28,7 @@
           <button id="layer-buses" type="button" class="tool" aria-pressed="true">Buses</button>
           <button id="layer-stops" type="button" class="tool" aria-pressed="false">Stops</button>
         </div>
+        <button id="trip-open" type="button" class="tool">Directions</button>
         <button id="near-open" type="button" class="tool">Near me</button>
         <button id="favs-open" type="button" class="tool" aria-label="Favorites">★ Saved</button>
       </div>
@@ -78,6 +79,38 @@
         <button id="alerts-close" type="button" class="plain close" aria-label="Close service alerts">Close</button>
         <h2 id="alerts-title">Service alerts</h2>
         <ul id="alerts-list" class="alerts-list"></ul>
+      </section>
+
+      <section id="trip" class="panel sheet trip-sheet" hidden aria-labelledby="trip-title">
+        <button id="trip-close" type="button" class="plain close" aria-label="Close directions">Close</button>
+        <h2 id="trip-title">Directions</h2>
+        <form id="trip-form" autocomplete="off">
+          <div class="trip-field">
+            <label for="trip-from">From</label>
+            <div class="row">
+              <input id="trip-from" type="text" maxlength="120" autocapitalize="off" spellcheck="false" placeholder="Where you are">
+              <button id="trip-here" type="button" class="action alt mini">My location</button>
+              <button id="trip-from-map" type="button" class="action alt mini">On map</button>
+            </div>
+            <ul id="trip-from-results" class="trip-options"></ul>
+          </div>
+          <div class="trip-field">
+            <label for="trip-to">To</label>
+            <div class="row">
+              <input id="trip-to" type="text" maxlength="120" autocapitalize="off" spellcheck="false" placeholder="Where you want to go">
+              <button id="trip-to-map" type="button" class="action alt mini">On map</button>
+            </div>
+            <ul id="trip-to-results" class="trip-options"></ul>
+          </div>
+          <div class="row">
+            <button id="trip-go" type="submit" class="action">Find trips</button>
+            <button id="trip-swap" type="button" class="plain">Swap</button>
+          </div>
+        </form>
+        <p id="trip-message" class="fine" role="status" hidden></p>
+        <ul id="trip-list" class="trip-options"></ul>
+        <ol id="trip-steps" class="trip-steps"></ol>
+        <p class="fine">Trips use the agency's schedule for leaving now, with how late a bus is running when the agency reports it. Addresses are searched on OpenStreetMap.</p>
       </section>
 
       <section id="near" class="panel sheet" hidden aria-labelledby="near-title">

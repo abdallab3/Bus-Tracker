@@ -542,3 +542,27 @@ button.plain {
 
 .near-form input { flex: 1; min-width: 0; padding: 0.5rem; font: inherit; color: var(--ink); background: var(--field); border: 2px solid var(--field-line); border-radius: 8px; }
 .near-form .row { margin-top: 0.25rem; }
+
+.sm-walk { stroke-width: 4; stroke-dasharray: 1 9; }
+.sm-walk-casing { stroke-width: 7; stroke-dasharray: 1 9; }
+.trip-pin { width: 1.6rem; height: 1.6rem; margin: -0.8rem 0 0 -0.8rem; border: 2px solid #ffffff; border-radius: 50%; color: #ffffff; font-weight: 800; font-size: 0.85rem; line-height: 1.4rem; text-align: center; box-shadow: 0 1px 4px rgba(0,0,0,0.5); }
+.trip-pin.from { background: #1b7f3b; }
+.trip-pin.to { background: #b3261e; }
+.trip-dot { width: 0.8rem; height: 0.8rem; margin: -0.4rem 0 0 -0.4rem; border: 3px solid #ffffff; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,0.5); }
+.trip-field { margin: 0.5rem 0 0; }
+.trip-field .row { flex-wrap: wrap; }
+.trip-field input { flex: 1 1 100%; min-width: 0; }
+.trip-field .mini { flex: none; }
+.trip-options { margin: 0.5rem 0 0; padding: 0; list-style: none; }
+.trip-options li { margin: 0.35rem 0; }
+.trip-card { display: block; width: 100%; text-align: left; padding: 0.5rem 0.6rem; border: 2px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.trip-card[aria-pressed="true"] { border-color: var(--accent, #0072b2); background: rgba(0, 114, 178, 0.1); }
+.trip-card strong { display: block; }
+.trip-chips { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.3rem; }
+.chip { padding: 0.05rem 0.45rem; border-radius: 999px; font-size: 0.8rem; font-weight: 700; color: #ffffff; background: #5f6368; }
+.chip.walk { background: transparent; color: inherit; border: 1px solid var(--line); font-weight: 600; }
+.trip-steps { margin: 0.6rem 0 0; padding: 0; list-style: none; }
+.trip-steps li { margin: 0.4rem 0; padding-left: 0.6rem; border-left: 5px solid var(--line); }
+.trip-steps .late { color: var(--bad); font-weight: 700; }
+.trip-steps .when { font-weight: 800; }
+.trip-sheet { max-height: 70vh; overflow-y: auto; }

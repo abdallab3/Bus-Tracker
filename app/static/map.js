@@ -161,12 +161,12 @@
 
   // A line over the map, such as a bus route. Points are [lat, lon] pairs. It is drawn with a white
   // edge so it shows on any map picture. Returns a handle with setHidden and remove.
-  SimpleMap.prototype.addLine = function (points, color) {
+  SimpleMap.prototype.addLine = function (points, color, walking) {
     var group = document.createElementNS(SVG, "g");
     var casing = document.createElementNS(SVG, "path");
     var path = document.createElementNS(SVG, "path");
-    casing.setAttribute("class", "sm-line-casing");
-    path.setAttribute("class", "sm-line");
+    casing.setAttribute("class", walking ? "sm-line-casing sm-walk-casing" : "sm-line-casing");
+    path.setAttribute("class", walking ? "sm-line sm-walk" : "sm-line");
     path.setAttribute("stroke", color);
     group.appendChild(casing);
     group.appendChild(path);

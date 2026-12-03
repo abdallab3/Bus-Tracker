@@ -44,6 +44,14 @@ the page, so there is always something to see.
 11. **Favorites.** Save routes and stops with the star button in their details. They are kept in
     your browser, separately for each transit system, and listed under **Favorites**.
 
+12. **Directions.** Type where you are and where you want to go (or use your location, or tap the
+    map). The app lists the fastest bus trips leaving now, up to 2 transfers, with walking at each
+    end. Each option shows the buses to take, when to board and arrive, and how late a bus is
+    running if the agency reports it. The chosen trip is drawn on the map: each bus in its own
+    color, walking dotted. It uses the agency's schedule (GTFS), kept in compact form in memory
+    for today only. Set `TRIP_PLANNER=off` to turn it off, and `TIMEZONE` if the agency is not in
+    Toronto time.
+
 ## Privacy and safety
 
 - Sharing is opt-in, and it stops when the rider taps Stop, closes the page, or goes quiet for
@@ -70,6 +78,7 @@ Set these in your host's environment variables (Render: service, Environment). O
 | `FEED_REFRESH_SECONDS` | Longest the app waits between feed requests (5 or more) | `10` |
 | `TRUSTED_PROXY_HOPS` | How many proxies sit in front of the app, so each visitor is rate limited on their own address (default 1) | `2` |
 | `CLIENT_IP_HEADER` | A header your host sets to the visitor's address, if it has one. Used instead of the proxy count | `True-Client-IP` |
+| `TRIP_PLANNER`, `TIMEZONE` | Turn trip planning off, and the agency's time zone (default `America/Toronto`) | `off`, `America/Vancouver` |
 | `GEOCODER_URL`, `GEOCODER_USER_AGENT` | The address search service and the name the app gives it (defaults suit OpenStreetMap's) | |
 | `TILE_URL`, `TILE_ATTRIBUTION` | The map picture provider (defaults to OpenStreetMap) | |
 
@@ -132,6 +141,8 @@ locations and rate limits are kept in memory, so more workers would each have th
 - **Route lines depend on the schedule file.** Lines come from its shapes. If an agency leaves
   them out, the route is still tagged but no line is drawn. Only the most used path in each
   direction is shown.
+- **Trips use the schedule.** Trip plans only start now (not a later time), and a late bus does not
+  change which connections are suggested, it is only shown on the bus.
 - **Checking a rider is on the right bus.** Today the app checks that a rider is moving at bus
   speed, not that they are on the route's path.
 - **Arrival times need a trip updates feed.** TTC has one built in. Other systems show "not

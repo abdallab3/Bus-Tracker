@@ -66,6 +66,7 @@
   var layers = { buses: true, stops: false };
   var near = null; // where the person is: {lat, lon, radius}
   var youMarker = null;
+  var tripState = { from: null, to: null, journeys: [], selected: 0, handles: [], pins: [], picking: null, retry: null, now: 0 };
   var routeCounts = {}; // route -> how many buses it has in all (the list on screen may hold fewer)
   var coverBox = null; // the area the last request covered, when it was for the map view
   var lastRequestKey = "";
@@ -237,6 +238,7 @@
     shareEl.hidden = true;
     nearEl.hidden = true;
     alertsEl.hidden = true;
+    closeTrip();
     clearArrivals();
     $("info-title").textContent = busName(b);
     $("info-source").textContent = sourceText(b);
@@ -253,6 +255,7 @@
     shareEl.hidden = true;
     nearEl.hidden = true;
     alertsEl.hidden = true;
+    closeTrip();
     $("info-title").textContent = stop.name;
     $("info-source").textContent = "Bus stop";
     $("info-detail").textContent = stop.code ? "Stop number " + stop.code + "." : "";
@@ -366,6 +369,7 @@
     shareEl.hidden = true;
     nearEl.hidden = true;
     alertsEl.hidden = true;
+    closeTrip();
     clearArrivals();
     favsEl.hidden = !favsEl.hidden;
     if (!favsEl.hidden) renderFavs();
@@ -808,6 +812,7 @@
     }
     clearBuses();
     clearArrivals();
+    resetTrip();
     alertsData = [];
     renderAlertsBadge();
     Object.keys(routeLines).forEach(removeLine);
@@ -925,6 +930,7 @@
     infoEl.hidden = true;
     shareEl.hidden = true;
     alertsEl.hidden = true;
+    closeTrip();
     favsEl.hidden = true;
     clearArrivals();
     nearEl.hidden = !nearEl.hidden;
@@ -1010,6 +1016,324 @@
     nearEl.hidden = false;
     map.onTap = function (lat, lon) { stopPicking(); setNear(lat, lon); };
   });
+
+
+  // ---------------------------------------------------------------- directions
+
+  var tripEl = $("trip");
+  var tripField = { from: $("trip-from"), to: $("trip-to") };
+
+  function shortName(name) {
+    var parts = String(name || "").split(",");
+    return parts.slice(0, 2).join(",").trim().slice(0, 60);
+  }
+
+  function tripMessage(text, isError) {
+    var m = $("trip-message");
+    m.textContent = text || "";
+    m.hidden = !text;
+    m.className = isError ? "error" : "fine";
+  }
+
+  function clearTripDrawing() {
+    tripState.handles.forEach(function (h) { h.remove(); });
+    tripState.handles = [];
+  }
+
+  function drawPins() {
+    tripState.pins.forEach(function (h) { h.remove(); });
+    tripState.pins = [];
+    if (!map) return;
+    ["from", "to"].forEach(function (which) {
+      var p = tripState[which];
+      if (!p) return;
+      var pin = el("div", "trip-pin " + which, which === "from" ? "A" : "B");
+      tripState.pins.push(map.addMarker(pin, p.lat, p.lon));
+    });
+  }
+
+  function stopTripPicking() {
+    tripState.picking = null;
+    if (map) map.onTap = null;
+    $("map").classList.remove("picking");
+    $("trip-from-map").textContent = "On map";
+    $("trip-to-map").textContent = "On map";
+  }
+
+  function closeTrip() {
+    if (tripEl.hidden && !tripState.handles.length && !tripState.pins.length) return;
+    tripEl.hidden = true;
+    stopTripPicking();
+    clearTimeout(tripState.retry);
+    clearTripDrawing();
+    tripState.pins.forEach(function (h) { h.remove(); });
+    tripState.pins = [];
+  }
+
+  function resetTrip() {
+    closeTrip();
+    tripState.from = tripState.to = null;
+    tripState.journeys = [];
+    tripField.from.value = tripField.to.value = "";
+    $("trip-list").textContent = "";
+    $("trip-steps").textContent = "";
+    $("trip-from-results").textContent = "";
+    $("trip-to-results").textContent = "";
+    tripMessage("");
+  }
+
+  function setTripPoint(which, point) {
+    tripState[which] = point;
+    tripField[which].value = shortName(point.name);
+    $("trip-" + which + "-results").textContent = "";
+    drawPins();
+  }
+
+  ["from", "to"].forEach(function (which) {
+    tripField[which].addEventListener("input", function () {
+      tripState[which] = null;
+      $("trip-" + which + "-results").textContent = "";
+    });
+  });
+
+  function geocodeText(text) {
+    return fetch("/api/geocode?" + systemQuery() + "&q=" + encodeURIComponent(text), { cache: "no-store" })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) {
+          if (!response.ok) throw new Error(body.error || "The address search is not available right now.");
+          return body.places || [];
+        });
+      });
+  }
+
+  // Looks up a typed place, uses the best match, and lists the other matches in case it is wrong.
+  function resolveField(which) {
+    if (tripState[which]) return Promise.resolve(true);
+    var text = tripField[which].value.replace(/\s+/g, " ").trim();
+    if (text.length < 3) {
+      tripMessage((which === "from" ? "Where are you starting from?" : "Where do you want to go?") + " Type at least 3 letters.", true);
+      return Promise.resolve(false);
+    }
+    return geocodeText(text).then(function (places) {
+      if (!places.length) {
+        tripMessage("No place found for “" + text + "” near " + (system ? system.name : "here") + ". Try adding the street or city.", true);
+        return false;
+      }
+      setTripPoint(which, places[0]);
+      var list = $("trip-" + which + "-results");
+      places.slice(1, 5).forEach(function (place) {
+        var item = el("li");
+        var pick = el("button", "bus-row", "Not this one? " + shortName(place.name));
+        pick.type = "button";
+        pick.addEventListener("click", function () { setTripPoint(which, place); planTrip(0); });
+        item.appendChild(pick);
+        list.appendChild(item);
+      });
+      return true;
+    });
+  }
+
+  var tripBusy = false;
+  $("trip-form").addEventListener("submit", function (e) {
+    e.preventDefault();
+    if (tripBusy || !system) return;
+    tripBusy = true;
+    $("trip-go").disabled = true;
+    tripMessage("Looking up your places...");
+    resolveField("from")
+      .then(function (ok) { return ok ? resolveField("to") : false; })
+      .then(function (ok) { if (ok) planTrip(0); else $("trip-list").textContent = ""; })
+      .catch(function (err) { tripMessage(err.message || "The address search is not available right now.", true); })
+      .then(function () { tripBusy = false; $("trip-go").disabled = false; });
+  });
+
+  $("trip-swap").addEventListener("click", function () {
+    var a = tripState.from, b = tripState.to, av = tripField.from.value, bv = tripField.to.value;
+    tripState.from = b; tripState.to = a;
+    tripField.from.value = bv; tripField.to.value = av;
+    drawPins();
+  });
+
+  $("trip-here").addEventListener("click", function () {
+    if (!("geolocation" in navigator)) { tripMessage("This browser cannot find your location. Type an address or use On map.", true); return; }
+    tripMessage("Finding your location...");
+    navigator.geolocation.getCurrentPosition(
+      function (pos) {
+        setTripPoint("from", { name: "My location", lat: pos.coords.latitude, lon: pos.coords.longitude });
+        tripMessage("");
+      },
+      function (error) {
+        tripMessage(error && error.code === 1 ? "Location is blocked for this site. Allow it in your browser settings, or use On map." : "Your location could not be found. Type an address or use On map.", true);
+      },
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 60000 }
+    );
+  });
+
+  function startTripPicking(which) {
+    if (tripState.picking === which) { stopTripPicking(); tripMessage(""); return; }
+    stopTripPicking();
+    tripState.picking = which;
+    $("map").classList.add("picking");
+    $("trip-" + which + "-map").textContent = "Cancel";
+    tripMessage("Tap the map to set " + (which === "from" ? "where you are." : "where you are going."));
+    map.onTap = function (lat, lon) {
+      stopTripPicking();
+      setTripPoint(which, { name: "Spot on the map", lat: lat, lon: lon });
+      tripMessage("");
+    };
+  }
+  $("trip-from-map").addEventListener("click", function () { startTripPicking("from"); });
+  $("trip-to-map").addEventListener("click", function () { startTripPicking("to"); });
+
+  function planTrip(attempt) {
+    clearTimeout(tripState.retry);
+    if (!system || !tripState.from || !tripState.to) return;
+    var q = systemQuery() + "&flat=" + tripState.from.lat + "&flon=" + tripState.from.lon + "&tlat=" + tripState.to.lat + "&tlon=" + tripState.to.lon;
+    tripMessage(attempt ? "Loading " + system.name + "'s schedule. This takes a moment the first time..." : "Finding trips...");
+    fetch("/api/plan?" + q, { cache: "no-store" })
+      .then(function (response) {
+        return response.json().catch(function () { return {}; }).then(function (body) { return { ok: response.ok, body: body }; });
+      })
+      .then(function (r) {
+        var body = r.body;
+        if (!r.ok) { tripMessage(body.error || "Trips could not be planned right now.", true); return; }
+        if (body.state === "loading") {
+          if (attempt >= 24) { tripMessage("The schedule is still loading. Please try again in a minute.", true); return; }
+          tripState.retry = setTimeout(function () { planTrip(attempt + 1); }, 5000);
+          tripMessage("Loading " + system.name + "'s schedule. This takes a moment the first time...");
+          return;
+        }
+        if (body.state === "off") { tripMessage("Trip planning is not available for " + system.name + " yet.", true); return; }
+        if (body.state === "failed") { tripMessage("The schedule could not be loaded, so trips cannot be planned right now.", true); return; }
+        if (body.state === "outside") { tripMessage(body.note || "That place is too far away.", true); return; }
+        tripState.journeys = body.journeys || [];
+        tripState.now = body.now || Math.round(Date.now() / 1000);
+        tripState.selected = 0;
+        if (!tripState.journeys.length) {
+          tripMessage("No bus trip found from there to there right now. The stops may be too far to walk to, or buses may have stopped for the night.", true);
+          $("trip-list").textContent = "";
+          $("trip-steps").textContent = "";
+          clearTripDrawing();
+          return;
+        }
+        tripMessage("");
+        renderTripList();
+        selectJourney(0);
+      })
+      .catch(function () { tripMessage("Trips could not be planned right now.", true); });
+  }
+
+  function busColor(index) { return PALETTE[index % PALETTE.length]; }
+
+  function busLegs(journey) { return journey.legs.filter(function (l) { return l.type === "bus"; }); }
+
+  function renderTripList() {
+    var list = $("trip-list");
+    list.textContent = "";
+    tripState.journeys.forEach(function (j, i) {
+      var item = el("li");
+      var card = el("button", "trip-card");
+      card.type = "button";
+      card.setAttribute("aria-pressed", i === tripState.selected ? "true" : "false");
+      var title = j.legs.length === 1 ? "Walk " + j.minutes + " min" : j.departsText + " → " + j.arrivesText;
+      card.appendChild(el("strong", "", title));
+      var detail = j.legs.length === 1 ? "No bus needed." : j.minutes + " min · " + (j.transfers ? j.transfers + (j.transfers === 1 ? " transfer" : " transfers") : "no transfer");
+      card.appendChild(el("span", "fine", detail));
+      var chips = el("div", "trip-chips");
+      var bi = 0;
+      j.legs.forEach(function (l) {
+        if (l.type === "walk") { if (l.minutes >= 2) chips.appendChild(el("span", "chip walk", "Walk " + l.minutes)); return; }
+        var chip = el("span", "chip", l.route);
+        chip.style.background = busColor(bi++);
+        chips.appendChild(chip);
+      });
+      card.appendChild(chips);
+      card.addEventListener("click", function () { selectJourney(i); });
+      item.appendChild(card);
+      list.appendChild(item);
+    });
+  }
+
+  function minutesAway(epoch) { return Math.max(0, Math.round((epoch - tripState.now) / 60)); }
+
+  function renderSteps(journey) {
+    var steps = $("trip-steps");
+    steps.textContent = "";
+    var bi = 0;
+    journey.legs.forEach(function (l, idx) {
+      var item = el("li");
+      if (l.type === "walk") {
+        var target = idx === journey.legs.length - 1 ? "your destination" : (l.to.name || "the stop");
+        item.appendChild(el("span", "", "Walk " + l.minutes + " min to " + target + "."));
+        item.style.borderLeftColor = "#8a8f98";
+      } else {
+        var color = busColor(bi++);
+        item.style.borderLeftColor = color;
+        var head = el("strong", "", "Take " + l.route + (l.routeName ? " " + l.routeName : "") + (l.headsign ? " toward " + l.headsign : ""));
+        item.appendChild(head);
+        var board = el("div");
+        board.appendChild(document.createTextNode("Board at " + l.from.name + " at "));
+        board.appendChild(el("span", "when", l.departsText));
+        if (typeof l.delayMinutes === "number" && Math.abs(l.delayMinutes) >= 2) {
+          board.appendChild(el("span", "late", l.delayMinutes > 0 ? " (running " + l.delayMinutes + " min late)" : " (running " + (-l.delayMinutes) + " min early)"));
+        }
+        if (bi === 1 || idx === 1) {
+          var away = minutesAway(l.departs + (typeof l.delayMinutes === "number" ? l.delayMinutes * 60 : 0));
+          board.appendChild(document.createTextNode(away === 0 ? ", leaving now." : ", in " + away + " min."));
+        }
+        item.appendChild(board);
+        item.appendChild(el("div", "", "Get off at " + l.to.name + " at " + l.arrivesText + " (" + l.stopCount + (l.stopCount === 1 ? " stop)." : " stops).")));
+      }
+      steps.appendChild(item);
+    });
+    var last = journey.legs[journey.legs.length - 1];
+    steps.appendChild(el("li", "", "Arrive about " + last.arrivesText + "."));
+  }
+
+  function selectJourney(i) {
+    tripState.selected = i;
+    var journey = tripState.journeys[i];
+    if (!journey || !map) return;
+    Array.prototype.forEach.call($("trip-list").querySelectorAll(".trip-card"), function (c, n) {
+      c.setAttribute("aria-pressed", n === i ? "true" : "false");
+    });
+    renderSteps(journey);
+    clearTripDrawing();
+    var south = 90, west = 180, north = -90, east = -180;
+    var bi = 0;
+    journey.legs.forEach(function (l) {
+      var color = l.type === "bus" ? busColor(bi++) : "#555b66";
+      tripState.handles.push(map.addLine(l.path, color, l.type === "walk"));
+      l.path.forEach(function (pt) {
+        south = Math.min(south, pt[0]); north = Math.max(north, pt[0]);
+        west = Math.min(west, pt[1]); east = Math.max(east, pt[1]);
+      });
+      if (l.type === "bus") {
+        [l.from, l.to].forEach(function (end) {
+          var dot = el("div", "trip-dot");
+          dot.style.background = color;
+          tripState.handles.push(map.addMarker(dot, end.lat, end.lon));
+        });
+      }
+    });
+    var padLat = (north - south) * 0.15 + 0.002, padLon = (east - west) * 0.15 + 0.002;
+    map.fitBounds(south - padLat, west - padLon, north + padLat, east + padLon);
+  }
+
+  $("trip-open").addEventListener("click", function () {
+    if (!tripEl.hidden) { closeTrip(); return; }
+    infoEl.hidden = true;
+    shareEl.hidden = true;
+    nearEl.hidden = true;
+    alertsEl.hidden = true;
+    closeTrip();
+    favsEl.hidden = true;
+    clearArrivals();
+    tripEl.hidden = false;
+    drawPins();
+    if (tripState.journeys.length) selectJourney(tripState.selected);
+  });
+  $("trip-close").addEventListener("click", closeTrip);
 
   // ---------------------------------------------------------------- route lines
 
@@ -1429,6 +1753,7 @@
     infoEl.hidden = true;
     nearEl.hidden = true;
     alertsEl.hidden = true;
+    closeTrip();
     clearArrivals();
     shareEl.hidden = !shareEl.hidden;
     renderShare();

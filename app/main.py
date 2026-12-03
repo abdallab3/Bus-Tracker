@@ -4,6 +4,7 @@ import gzip
 import ipaddress
 import math
 import os
+import datetime
 import time
 from collections import Counter
 from urllib.parse import urlsplit
@@ -111,6 +112,7 @@ def route_label(names, route_id):
 MAX_ARRIVALS = 8
 ARRIVAL_WINDOW_SECONDS = 6 * 3600
 MAX_ALERTS_SENT = 50
+MAX_PLAN_RADIUS_M = 120_000
 
 
 def create_app(settings=None, feed=None, riders=None, clock=time.time, environ=None, registry=None, geocoder=None):
@@ -124,6 +126,7 @@ def create_app(settings=None, feed=None, riders=None, clock=time.time, environ=N
     starts = RateLimiter(settings.rate_limit_starts, settings.rate_limit_start_window)
     stop_reads = RateLimiter(settings.rate_limit_stops, settings.rate_limit_stops_window)
     line_reads = RateLimiter(settings.rate_limit_stops, settings.rate_limit_stops_window)
+    plan_reads = RateLimiter(settings.rate_limit_plan, settings.rate_limit_plan_window)
     geocode_reads = RateLimiter(settings.rate_limit_geocode, settings.rate_limit_geocode_window)
     geocoder = geocoder or Geocoder(settings.geocoder_url, settings.geocoder_agent)
 
@@ -389,6 +392,83 @@ def create_app(settings=None, feed=None, riders=None, clock=time.time, environ=N
         found.sort(key=lambda a: a["time"])
         state = "ok" if status["updated"] is not None else "error"
         resp = jsonify(state=state, arrivals=found[:MAX_ARRIVALS], updated=None if status["updated"] is None else round(status["updated"]))
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    def local_clock(epoch):
+        try:
+            from zoneinfo import ZoneInfo
+            moment = datetime.datetime.fromtimestamp(epoch, ZoneInfo(settings.timezone))
+        except Exception:
+            moment = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc)
+        text = moment.strftime("%I:%M %p")
+        return text.lstrip("0")
+
+    def local_midnight(epoch):
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo(settings.timezone)
+        day = datetime.datetime.fromtimestamp(epoch, tz).date()
+        return int(datetime.datetime(day.year, day.month, day.day, tzinfo=tz).timestamp())
+
+    def add_live_delays(system_id, journeys):
+        """Mark each bus with how late it is running, when the trip updates feed says so."""
+        feed = registry.trips(system_id)
+        if feed is None:
+            return
+        updates, status = feed.read()
+        if status["updated"] is None:
+            return
+        by_trip = {u["trip"]: u for u in updates if u["trip"]}
+        for journey in journeys:
+            for leg in journey["legs"]:
+                if leg["type"] != "bus":
+                    continue
+                update = by_trip.get(leg["tripId"])
+                if update is None:
+                    continue
+                for stop in update["stops"]:
+                    if stop["stop"] == leg["from"]["stopId"]:
+                        delay = stop["delay"]
+                        if delay is None and stop["time"] is not None:
+                            delay = stop["time"] - leg["departs"]
+                        if delay is not None:
+                            leg["delayMinutes"] = round(delay / 60)
+                        break
+
+    @app.get("/api/plan")
+    def plan():
+        blocked = limited(plan_reads, "Trips are being planned too often. Please wait a moment.")
+        if blocked:
+            return blocked
+        system, error = pick_system(request.args.get("system"))
+        if error:
+            return error
+        points = [number_arg(n) for n in ("flat", "flon", "tlat", "tlon")]
+        if any(v is None for v in points) or not all(-90 <= points[i] <= 90 and -180 <= points[i + 1] <= 180 for i in (0, 2)):
+            return jsonify(error="Send where you are and where you are going."), 400
+        origin, destination = (points[0], points[1]), (points[2], points[3])
+        for place in (origin, destination):
+            if distance_m(place[0], place[1], system.center[0], system.center[1]) > MAX_PLAN_RADIUS_M:
+                return jsonify(state="outside", journeys=[], note="That place is too far from %s." % system.name)
+        static = registry.static(system.id)
+        static.ensure()
+        planner = static.get_planner() if static.status == "ready" else None
+        status = static.planner_status if static.status == "ready" else static.status
+        if planner is None:
+            state = {"off": "off", "failed": "failed"}.get(status, "loading")
+            return jsonify(state=state, journeys=[])
+        now = clock()
+        start = now
+        at = number_arg("at")
+        if at is not None and now <= at <= now + 24 * 3600:
+            start = at
+        midnight = local_midnight(now)
+        journeys = [
+            planner.describe(j, midnight, local_clock)
+            for j in planner.plan(origin, destination, int(start - midnight))
+        ]
+        add_live_delays(system.id, journeys)
+        resp = jsonify(state="ok", journeys=journeys, now=int(now))
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
