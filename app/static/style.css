@@ -77,7 +77,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .bar h1 { margin: 0; font-size: 1.5rem; line-height: 1.1; font-weight: 800; letter-spacing: -0.02em; }
 .bar-title { justify-self: start; min-width: 0; }
 .bar-title p { margin: 0.15rem 0 0; color: var(--bar-muted); font-size: 0.9rem; }
-.bar-filter { justify-self: center; }
+.bar-filter { position: relative; justify-self: center; }
+.trip-open { position: absolute; top: 0; left: calc(100% + 0.5rem); height: 100%; }
 .bar-tools { justify-self: end; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.4rem 0.5rem; }
 .layers { display: flex; }
 .layers .tool:first-child { border-radius: 6px 0 0 6px; }
@@ -519,8 +520,15 @@ button.plain {
 @media (max-width: 56rem) {
   .bar { grid-template-columns: minmax(0, 1fr); }
   .bar-title, .bar-filter, .bar-tools { justify-self: stretch; }
+  .bar-filter { display: flex; gap: 0.5rem; }
+  .trip-open { position: static; height: auto; }
   .bar-tools { justify-content: flex-start; }
   .combo { width: 100%; }
+}
+
+@media (max-width: 1500px) {
+  .bar-filter { display: flex; gap: 0.5rem; }
+  .trip-open { position: static; height: auto; }
 }
 
 @media (max-width: 34rem) {
