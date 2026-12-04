@@ -526,9 +526,10 @@ button.plain {
   .combo { width: 100%; }
 }
 
-@media (max-width: 1500px) {
-  .bar-filter { display: flex; gap: 0.5rem; }
-  .trip-open { position: static; height: auto; }
+@media (min-width: 56.01rem) and (max-width: 1500px) {
+  /* the empty space on the left is as wide as the button, so the search box stays centered */
+  .bar-filter { display: flex; gap: 0.5rem; padding-left: 7.5rem; }
+  .trip-open { position: static; height: auto; width: 7rem; }
 }
 
 @media (max-width: 34rem) {
