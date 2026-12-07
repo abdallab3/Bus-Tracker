@@ -78,7 +78,8 @@ button:focus-visible, select:focus-visible, input:focus-visible, summary:focus-v
 .bar-title { justify-self: start; min-width: 0; }
 .bar-title p { margin: 0.15rem 0 0; color: var(--bar-muted); font-size: 0.9rem; }
 .bar-filter { position: relative; justify-self: center; }
-.trip-open { position: absolute; top: 0; left: calc(100% + 0.5rem); height: 100%; }
+.routes-open { position: absolute; top: 0; left: calc(100% + 0.5rem); height: 100%; }
+.routes-pop { position: absolute; z-index: 25; top: calc(100% + 0.4rem); left: calc(100% + 0.5rem); width: 16rem; padding: 0.5rem; background: var(--bar, #12213a); border: 2px solid var(--signal); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,0.4); }
 .bar-tools { justify-self: end; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.4rem 0.5rem; }
 .layers { display: flex; }
 .layers .tool:first-child { border-radius: 6px 0 0 6px; }
@@ -108,6 +109,7 @@ button.tool:focus-visible { outline-color: var(--signal); }
   border: 2px solid var(--signal);
   border-radius: 6px;
 }
+.routes-pop .combo { width: 100%; }
 .bar input[type="text"]::placeholder { color: #55627a; }
 #bus-suggest {
   position: absolute;
@@ -521,7 +523,8 @@ button.plain {
   .bar { grid-template-columns: minmax(0, 1fr); }
   .bar-title, .bar-filter, .bar-tools { justify-self: stretch; }
   .bar-filter { display: flex; gap: 0.5rem; }
-  .trip-open { position: static; height: auto; }
+  .routes-open { position: static; height: auto; }
+  .routes-pop { left: 0; right: 0; width: auto; }
   .bar-tools { justify-content: flex-start; }
   .combo { width: 100%; }
 }
@@ -529,7 +532,8 @@ button.plain {
 @media (min-width: 56.01rem) and (max-width: 1500px) {
   /* the empty space on the left is as wide as the button, so the search box stays centered */
   .bar-filter { display: flex; gap: 0.5rem; padding-left: 7.5rem; }
-  .trip-open { position: static; height: auto; width: 7rem; }
+  .routes-open { position: static; height: auto; width: 7rem; }
+  .routes-pop { left: auto; right: 0; }
 }
 
 @media (max-width: 34rem) {

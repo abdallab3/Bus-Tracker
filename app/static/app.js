@@ -1320,8 +1320,44 @@
     map.fitBounds(south - padLat, west - padLon, north + padLat, east + padLon);
   }
 
-  $("trip-open").addEventListener("click", function () {
-    if (!tripEl.hidden) { closeTrip(); return; }
+  // The search box at the top: click it (or type a place and press Enter) to get directions.
+  var dirGo = $("dir-go");
+  function openTrip(text) {
+    var wasOpen = !tripEl.hidden;
+    if (!wasOpen) openTripPanel();
+    var typed = (text || "").replace(/\s+/g, " ").trim();
+    if (!typed) { if (!wasOpen) tripField.to.focus(); return; }
+    tripField.to.value = typed;
+    tripState.to = null;
+    drawPins();
+    dirGo.value = "";
+    dirGo.blur();
+    if (tripState.from) { $("trip-form").requestSubmit(); return; }
+    tripMessage("Where are you starting from? Type it, or tap My location.");
+    tripField.from.focus();
+  }
+  dirGo.addEventListener("click", function () { if (tripEl.hidden) openTrip(""); });
+  dirGo.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); openTrip(dirGo.value); }
+  });
+
+  // The Routes button opens the box for choosing which routes or buses to show.
+  var routesPop = $("routes-pop");
+  var routesOpen = $("routes-open");
+  function setRoutesOpen(open) {
+    routesPop.hidden = !open;
+    routesOpen.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) searchEl.focus();
+  }
+  routesOpen.addEventListener("click", function () { setRoutesOpen(routesPop.hidden); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !routesPop.hidden) { setRoutesOpen(false); routesOpen.focus(); }
+  });
+  document.addEventListener("click", function (e) {
+    if (!routesPop.hidden && !routesPop.contains(e.target) && e.target !== routesOpen) setRoutesOpen(false);
+  });
+
+  function openTripPanel() {
     infoEl.hidden = true;
     shareEl.hidden = true;
     nearEl.hidden = true;
@@ -1332,7 +1368,7 @@
     tripEl.hidden = false;
     drawPins();
     if (tripState.journeys.length) selectJourney(tripState.selected);
-  });
+  }
   $("trip-close").addEventListener("click", closeTrip);
 
   // ---------------------------------------------------------------- route lines

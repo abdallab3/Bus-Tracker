@@ -16,12 +16,18 @@
         <p id="status" aria-live="polite">Loading buses...</p>
       </div>
       <div class="bar-filter">
-        <label for="bus-search" class="sr-only">Find a bus</label>
+        <label for="dir-go" class="sr-only">Get directions</label>
         <div class="combo">
-          <input id="bus-search" type="text" role="combobox" aria-expanded="false" aria-controls="bus-suggest" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="Find a bus: route or number">
-          <ul id="bus-suggest" role="listbox" aria-label="Matching routes and buses" hidden></ul>
+          <input id="dir-go" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="120" placeholder="Where to? Get directions">
         </div>
-        <button id="trip-open" type="button" class="tool trip-open">Directions</button>
+        <button id="routes-open" type="button" class="tool routes-open" aria-expanded="false" aria-controls="routes-pop">Routes</button>
+        <div id="routes-pop" class="routes-pop" hidden>
+          <label for="bus-search" class="sr-only">Find a bus</label>
+          <div class="combo">
+            <input id="bus-search" type="text" role="combobox" aria-expanded="false" aria-controls="bus-suggest" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="20" placeholder="Find a bus: route or number">
+            <ul id="bus-suggest" role="listbox" aria-label="Matching routes and buses" hidden></ul>
+          </div>
+        </div>
       </div>
       <div class="bar-tools">
         <button id="system-open" type="button" class="tool" hidden></button>
