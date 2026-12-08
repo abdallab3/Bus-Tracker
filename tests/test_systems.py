@@ -159,7 +159,7 @@ class StaticStoreTests(unittest.TestCase):
         session = ZipSession(requests.ConnectionError("down"))
         s = StaticStore("https://x.example/a.zip", Settings(), session=session, clock=clock, background=False)
         s.ensure()
-        self.assertEqual(s.error, "The agency's schedule file could not be reached.")
+        self.assertEqual(s.error, "The agency's schedule file could not be reached (ConnectionError).")
 
 
 class RouteLines(unittest.TestCase):

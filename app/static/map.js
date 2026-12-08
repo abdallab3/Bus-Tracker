@@ -99,16 +99,24 @@
   };
 
   // Show a box of the world (south, west, north, east) with some room around it.
-  SimpleMap.prototype.fitBounds = function (south, west, north, east) {
+  // `covered` is how many pixels at the bottom of the map are hidden behind a panel (on a phone).
+  SimpleMap.prototype.fitBounds = function (south, west, north, east, covered) {
+    covered = covered || 0;
     var w = Math.max(100, this.width() - 120);
-    var h = Math.max(100, this.height() - 200);
+    var h = Math.max(100, this.height() - covered - (covered ? 90 : 200));
     var zoom = this.minZoom;
     for (var z = Math.min(this.maxZoom, 15); z >= this.minZoom; z--) {
       var a = project(north, west, z);
       var b = project(south, east, z);
       if (Math.abs(b.x - a.x) <= w && Math.abs(b.y - a.y) <= h) { zoom = z; break; }
     }
-    this.setView((south + north) / 2, (west + east) / 2, zoom);
+    var lat = (south + north) / 2, lon = (west + east) / 2;
+    if (covered) {  // move the middle down, so the trip sits in the part of the map still visible
+      var c = project(lat, lon, zoom);
+      var moved = unproject(c.x, c.y + covered / 2, zoom);
+      lat = moved.lat; lon = moved.lon;
+    }
+    this.setView(lat, lon, zoom);
   };
 
   // The place on the map under a point of the map box (sx, sy in pixels from its top left).

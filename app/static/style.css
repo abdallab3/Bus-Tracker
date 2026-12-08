@@ -435,7 +435,8 @@ button.bus-row:focus-visible { outline: 3px solid var(--focus); outline-offset: 
 }
 .info h2, .sheet h2 { margin: 0 0 0.3rem; font-size: 1.25rem; line-height: 1.2; letter-spacing: -0.01em; }
 .info p, .sheet p { margin: 0.2rem 0; }
-.info .close, .sheet .close { position: absolute; top: 0.6rem; right: 0.8rem; }
+/* stays in view when a long panel scrolls */
+.info .close, .sheet .close { position: sticky; top: 0; z-index: 3; float: right; margin: 0 0 0 0.5rem; padding: 0.1rem 0.4rem; background: var(--panel); border: 1px solid var(--field-line); border-radius: 6px; text-decoration: none; }
 .info h2, #alerts h2 { padding-right: 4rem; }
 .info h3 { margin: 0.7rem 0 0.2rem; font-size: 1rem; }
 .arrivals, .alerts-list { margin: 0; padding: 0; list-style: none; }
@@ -536,8 +537,29 @@ button.plain {
   .routes-pop { left: auto; right: 0; }
 }
 
+@media (max-width: 56rem) {
+  /* phones and small windows: a compact header, so the map gets most of the screen */
+  .bar { gap: 0.4rem; padding: 0.45rem 0.7rem; padding-top: calc(0.45rem + env(safe-area-inset-top)); }
+  .bar-title { display: flex; align-items: baseline; gap: 0.6rem; min-width: 0; }
+  .bar h1 { flex: none; font-size: 1.15rem; }
+  .bar-title p { margin: 0; min-width: 0; overflow: hidden; font-size: 0.78rem; white-space: nowrap; text-overflow: ellipsis; }
+  .bar-tools { flex-wrap: nowrap; gap: 0.35rem; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .bar-tools::-webkit-scrollbar { display: none; }
+  .bar-tools > *, .layers { flex: none; }
+  button.tool { padding: 0.3rem 0.55rem; font-size: 0.88rem; }
+  .bar input[type="text"] { padding: 0.35rem 0.55rem; font-size: 1rem; }
+  .info, .sheet { bottom: calc(4.25rem + env(safe-area-inset-bottom)); max-height: calc(100% - 4.5rem); }
+  .trip-sheet { max-height: 55%; }
+  .sheet label { margin: 0.4rem 0 0.15rem; }
+  .sheet input[type="text"] { margin-top: 0.15rem; }
+  .trip-field { margin-top: 0.2rem; }
+  .legend { top: 0.5rem; right: 0.5rem; padding: 0.3rem 0.45rem; font-size: 0.72rem; gap: 0.15rem 0.35rem; }
+  .legend .key { width: 0.75rem; height: 0.75rem; }
+  .list { top: 0.5rem; left: 0.5rem; }
+  button.share-open { padding: 0.5rem 0.9rem; font-size: 0.95rem; bottom: calc(1rem + env(safe-area-inset-bottom)); }
+}
+
 @media (max-width: 34rem) {
-  .share-open { right: 0.75rem; }
   .info, .sheet { max-width: none; }
   .list { width: calc(100% - 1.5rem - 9.5rem); }
 }
@@ -578,4 +600,3 @@ button.plain {
 .trip-steps li { margin: 0.4rem 0; padding-left: 0.6rem; border-left: 5px solid var(--line); }
 .trip-steps .late { color: var(--bad); font-weight: 700; }
 .trip-steps .when { font-weight: 800; }
-.trip-sheet { max-height: 70vh; overflow-y: auto; }

@@ -1204,7 +1204,7 @@
           return;
         }
         if (body.state === "off") { tripMessage("Trip planning is not available for " + system.name + " yet.", true); return; }
-        if (body.state === "failed") { tripMessage("The schedule could not be loaded, so trips cannot be planned right now.", true); return; }
+        if (body.state === "failed") { tripMessage("The schedule could not be loaded, so trips cannot be planned right now." + (body.detail ? " (" + body.detail + ")" : ""), true); return; }
         if (body.state === "outside") { tripMessage(body.note || "That place is too far away.", true); return; }
         tripState.journeys = body.journeys || [];
         tripState.now = body.now || Math.round(Date.now() / 1000);
@@ -1317,7 +1317,10 @@
       }
     });
     var padLat = (north - south) * 0.15 + 0.002, padLon = (east - west) * 0.15 + 0.002;
-    map.fitBounds(south - padLat, west - padLon, north + padLat, east + padLon);
+    var covered = 0;
+    var mapBox = $("map").getBoundingClientRect(), sheetBox = tripEl.getBoundingClientRect();
+    if (!tripEl.hidden && sheetBox.width > mapBox.width * 0.8) covered = Math.max(0, mapBox.bottom - sheetBox.top);
+    map.fitBounds(south - padLat, west - padLon, north + padLat, east + padLon, covered);
   }
 
   // The search box at the top: click it (or type a place and press Enter) to get directions.

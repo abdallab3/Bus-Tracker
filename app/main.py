@@ -456,7 +456,8 @@ def create_app(settings=None, feed=None, riders=None, clock=time.time, environ=N
         status = static.planner_status if static.status == "ready" else static.status
         if planner is None:
             state = {"off": "off", "failed": "failed"}.get(status, "loading")
-            return jsonify(state=state, journeys=[])
+            detail = (static.error if static.status == "failed" else static.planner_error) if state == "failed" else ""
+            return jsonify(state=state, journeys=[], detail=detail or "")
         now = clock()
         start = now
         at = number_arg("at")

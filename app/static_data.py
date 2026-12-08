@@ -7,6 +7,7 @@ asks for it, only two small files are read from it, and nothing is written anywh
 import csv
 import datetime
 import io
+import logging
 import os
 import tempfile
 import threading
@@ -169,6 +170,9 @@ def _fit(lines, limit=MAX_LINE_POINTS):
     return [line[::step] + ([line[-1]] if (len(line) - 1) % step else []) for line in lines]
 
 
+USER_AGENT = "BusTrackerWebApp/1.0 (+https://github.com/abdallab3/Bus-Tracker)"
+
+
 class StaticStore:
     """Stops and route names for one agency, loaded from its GTFS zip."""
 
@@ -191,6 +195,7 @@ class StaticStore:
         self.planner = None
         self._planner_building = False
         self._planner_failed = None
+        self.planner_error = None
         self._zip_path = None
         self.error = None
 
@@ -227,7 +232,9 @@ class StaticStore:
         if self.planner is not None and self.planner.day == self._today():
             return "ready"
         if self._planner_failed is not None and not self._planner_building:
-            return "failed"
+            if self.clock() - self._planner_failed < self.s.static_retry_seconds:
+                return "failed"
+            self._planner_failed = None  # long enough ago: try again
         return "loading"
 
     def _today(self):
@@ -264,6 +271,7 @@ class StaticStore:
 
     def _build_planner(self):
         failed = None
+        detail = None
         try:
             with self._lock:
                 stops, routes, path = self._stops, self._routes, self._zip_path
@@ -271,13 +279,16 @@ class StaticStore:
             with zipfile.ZipFile(path) as archive:
                 planner.build(archive, stops, routes, self._today())
             with self._lock:
-                self.planner, self._planner_failed = planner, None
-        except Exception:
+                self.planner, self._planner_failed, self.planner_error = planner, None, None
+        except Exception as err:
             failed = self.clock()
+            logging.getLogger("bustracker").exception("Trip planner could not be built from %s", self.url)
+            detail = "%s: %s" % (type(err).__name__, str(err)[:120])
         with self._lock:
             self._planner_building = False
             if failed is not None:
                 self._planner_failed = failed
+                self.planner_error = detail
 
     def ensure(self):
         """Start loading if the data is missing or old. Returns at once."""
@@ -298,7 +309,7 @@ class StaticStore:
             self._run()
 
     def _download(self, target):
-        resp = self.session.get(self.url, timeout=(8, self.s.static_timeout), stream=True)
+        resp = self.session.get(self.url, timeout=(8, self.s.static_timeout), stream=True, headers={"User-Agent": USER_AGENT})
         try:
             if resp.status_code != 200:
                 raise StaticError(f"The agency's schedule file answered with an error (code {resp.status_code}).")
@@ -378,10 +389,12 @@ class StaticStore:
             error = str(e)
         except zipfile.BadZipFile:
             error = "The agency's schedule file is not a zip file."
-        except requests.RequestException:
-            error = "The agency's schedule file could not be reached."
-        except Exception:
-            error = "The agency's schedule file could not be read."
+        except requests.RequestException as e:
+            logging.getLogger("bustracker").warning("Schedule download failed: %s", type(e).__name__)
+            error = "The agency's schedule file could not be reached (%s)." % type(e).__name__
+        except Exception as e:
+            logging.getLogger("bustracker").exception("Schedule file could not be read from %s", self.url)
+            error = "The agency's schedule file could not be read (%s)." % type(e).__name__
         with self._lock:
             self._loading = False
             if error is not None:
