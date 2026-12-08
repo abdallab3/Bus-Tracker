@@ -354,8 +354,10 @@ button.plain.on-bar { color: var(--bar-text); }
   border-radius: 8px;
 }
 
-.list { top: 0.75rem; left: 0.75rem; width: min(20rem, calc(100% - 1.5rem - 11rem)); min-width: 9rem; }
-.list summary { padding: 0.45rem 0.7rem; font-weight: 700; cursor: pointer; }
+/* Closed, the list is only as wide as its label (room for a count in the thousands); open, it widens */
+.list { top: 0.75rem; left: 0.75rem; width: fit-content; max-width: calc(100% - 1.5rem - 11rem); }
+.list[open] { width: min(20rem, calc(100% - 1.5rem - 11rem)); }
+.list summary { padding: 0.4rem 0.7rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 .list ul { margin: 0; padding: 0 0.4rem 0.5rem; max-height: 40vh; overflow-y: auto; list-style: none; }
 .list li { margin: 0; }
 .list ul, .near-list { display: grid; gap: 0.25rem; }
@@ -561,7 +563,8 @@ button.plain {
 
 @media (max-width: 34rem) {
   .info, .sheet { max-width: none; }
-  .list { width: calc(100% - 1.5rem - 9.5rem); }
+  .list { max-width: calc(100% - 1.5rem - 9.5rem); }
+  .list[open] { width: calc(100% - 1.5rem - 9.5rem); }
 }
 
 @media (prefers-reduced-motion: reduce) {
