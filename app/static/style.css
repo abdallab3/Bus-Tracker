@@ -555,6 +555,7 @@ button.plain {
   .sheet label { margin: 0.4rem 0 0.15rem; }
   .sheet input[type="text"] { margin-top: 0.15rem; }
   .trip-field { margin-top: 0.2rem; }
+  .alerts-open { top: 3.45rem; right: 0.5rem; padding: 0.2rem 0.5rem; font-size: 0.78rem; }
   .legend { top: 0.5rem; right: 0.5rem; padding: 0.3rem 0.45rem; font-size: 0.72rem; gap: 0.15rem 0.35rem; }
   .legend .key { width: 0.75rem; height: 0.75rem; }
   .list { top: 0.5rem; left: 0.5rem; }
