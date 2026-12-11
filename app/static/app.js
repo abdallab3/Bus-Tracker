@@ -82,7 +82,7 @@
   var routeLines = {}; // route -> {handles, retry, system}: lines drawn for chosen routes
   var lineCache = {}; // "system|route" -> lines already fetched
   var picking = false;
-  var last = { serverTime: null, updated: null, mode: "demo", agency: "", notes: [], feedOk: true };
+  var last = { serverTime: null, updated: null, mode: "demo", agency: "", notes: [], feedOk: true, feedError: "" };
 
   // ---------------------------------------------------------------- wording
 
@@ -144,7 +144,7 @@
     if (last.mode === "demo") {
       line = "Demo mode: simulated buses";
     } else if (!last.feedOk) {
-      line = "The agency's feed is not responding";
+      line = "The agency's feed is not responding" + (last.feedError ? ": " + last.feedError.replace(/^The (agency's )?feed /, "").replace(/\.$/, "") : "");
     } else {
       var age = last.updated === null ? null : Math.max(0, last.serverTime - last.updated);
       line = (last.agency ? "Live from " + last.agency : "Live bus positions") + ", updated " + ago(age);
@@ -539,6 +539,7 @@
       agency: data.agency,
       notes: data.notes || [],
       feedOk: data.feedOk,
+      feedError: data.feedError || "",
     };
     buses = data.buses || [];
     routeNames = data.routeNames || {};

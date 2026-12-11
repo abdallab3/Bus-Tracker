@@ -262,6 +262,7 @@ def create_app(settings=None, feed=None, riders=None, clock=time.time, environ=N
             serverTime=round(time.time()),
             updated=None if status["updated"] is None else round(status["updated"]),
             feedOk=status["ok"],
+            feedError=status.get("error") or "",
             buses=filter_buses(merged, wanted_routes, box),
             total=len(merged),
             routeCounts={r: n for r, n in Counter(b["route"] for b in merged if b["route"]).items()},

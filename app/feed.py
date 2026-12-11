@@ -1,6 +1,7 @@
 """Where bus positions come from: a transit agency's live feed, or simulated buses for a demo."""
 
 import math
+import logging
 import threading
 import time
 
@@ -25,6 +26,10 @@ def _bus(source, vehicle_id, route, label, lat, lon, bearing, speed, age):
     }
 
 
+# Some agencies refuse the default "python-requests" name, so the app introduces itself.
+USER_AGENT = "BusTrackerWebApp/1.0 (+https://github.com/abdallab3/Bus-Tracker)"
+
+
 class AgencyFeed:
     """Reads a GTFS-Realtime vehicle feed, and never asks for it more often than the setting allows."""
 
@@ -42,7 +47,7 @@ class AgencyFeed:
         self._feed_time = None
 
     def _fetch(self):
-        headers = {"Accept": "application/x-protobuf, application/octet-stream, */*;q=0.5"}
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/x-protobuf, application/octet-stream, */*;q=0.5"}
         headers.update(dict(self.s.feed_headers))
         resp = self.session.get(self.s.feed_url, headers=headers, timeout=self.s.feed_timeout, stream=True)
         try:
@@ -64,10 +69,12 @@ class AgencyFeed:
             feed_time, vehicles = self._fetch()
         except FeedError as e:
             self._error = str(e)
-        except requests.RequestException:
-            self._error = "The agency's feed could not be reached."
-        except Exception:
-            self._error = "The agency's feed could not be read."
+        except requests.RequestException as e:
+            logging.getLogger("bustracker").warning("Vehicle feed request failed: %s", type(e).__name__)
+            self._error = "The agency's feed could not be reached (%s)." % type(e).__name__
+        except Exception as e:
+            logging.getLogger("bustracker").exception("Vehicle feed could not be read")
+            self._error = "The agency's feed could not be read (%s)." % type(e).__name__
         else:
             self._feed_time, self._vehicles, self._last_ok, self._error = feed_time, vehicles, now, None
 

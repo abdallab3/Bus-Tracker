@@ -1,10 +1,12 @@
 """Trip updates (next arrivals) and service alerts: other live feeds an agency may publish."""
 
+import logging
 import threading
 import time
 
 import requests
 
+from .feed import USER_AGENT
 from .gtfsrt import FeedError, parse_alerts, parse_trip_updates
 
 
@@ -25,7 +27,7 @@ class SnapshotFeed:
         self._items = []
 
     def _fetch(self):
-        headers = {"Accept": "application/x-protobuf, application/octet-stream, */*;q=0.5"}
+        headers = {"User-Agent": USER_AGENT, "Accept": "application/x-protobuf, application/octet-stream, */*;q=0.5"}
         headers.update(self.headers)
         resp = self.session.get(self.url, headers=headers, timeout=self.s.feed_timeout, stream=True)
         try:
@@ -51,10 +53,12 @@ class SnapshotFeed:
                     _, items = self._fetch()
                 except FeedError as e:
                     self._error = str(e)
-                except requests.RequestException:
-                    self._error = "The feed could not be reached."
-                except Exception:
-                    self._error = "The feed could not be read."
+                except requests.RequestException as e:
+                    logging.getLogger("bustracker").warning("Feed request failed: %s", type(e).__name__)
+                    self._error = "The feed could not be reached (%s)." % type(e).__name__
+                except Exception as e:
+                    logging.getLogger("bustracker").exception("Feed could not be read")
+                    self._error = "The feed could not be read (%s)." % type(e).__name__
                 else:
                     self._items, self._last_ok, self._error = items, now, None
             return self._items, {"ok": self._error is None, "updated": self._last_ok, "error": self._error}
