@@ -13,6 +13,7 @@ import csv
 import datetime
 import io
 import math
+import time
 import zipfile
 from array import array
 
@@ -376,6 +377,33 @@ class Planner:
             out.append(walk_only)
         out.extend(journeys)
         return out[:limit]
+
+    def plan_arriving(self, origin, destination, deadline, earliest=0, limit=3, budget=4.0):
+        """Journeys that get there by `deadline` (seconds after midnight), leaving as late as they
+        can. Leaving later never gets you there sooner, so it searches for the latest start time
+        that still makes it. `earliest` is the soonest the rider could leave. Gives up refining
+        after `budget` seconds and returns the best found so far."""
+        if self.day is None:
+            raise PlannerError("not ready")
+        began = time.monotonic()
+        low = max(earliest, deadline - HORIZON + 600)
+
+        def arrives_by(start):
+            found = [j for j in self.plan(origin, destination, start, limit=limit) if j[-1]["end"] <= deadline]
+            return found
+
+        best = arrives_by(low)
+        if not best:
+            return []
+        high = deadline
+        while high - low > 30 and time.monotonic() - began < budget:
+            mid = (low + high) // 2
+            found = arrives_by(mid)
+            if found:
+                low, best = mid, found
+            else:
+                high = mid
+        return best
 
     def _earliest(self, pattern, pos, ready):
         trips = pattern.trips

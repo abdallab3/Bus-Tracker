@@ -88,5 +88,53 @@ class PlanApi(unittest.TestCase):
         self.assertEqual(codes, [200, 200, 200, 429])
 
 
+class PlanTimes(unittest.TestCase):
+    """Leave at and Arrive by. NOW is Monday 30 Nov 7:55 am; the test schedule runs on weekdays."""
+
+    def test_leave_at_a_later_time_today(self):
+        data = client().get(URL + "&mode=depart&time=08:30").get_json()
+        # route 1 runs only until 8:50, so leaving at 8:30 catches the 8:30 or 8:40 bus
+        self.assertEqual(data["state"], "ok")
+        self.assertEqual(data["mode"], "depart")
+        self.assertGreaterEqual(data["journeys"][0]["legs"][1]["departs"], datetime.datetime(2026, 11, 30, 8, 30, tzinfo=TZ).timestamp())
+
+    def test_leave_at_on_another_day_builds_that_days_schedule(self):
+        c = client()
+        data = c.get(URL + "&mode=depart&date=2026-12-01&time=07:55").get_json()  # Tuesday, also a weekday
+        self.assertEqual(data["state"], "ok")
+        self.assertEqual(data["journeys"][0]["legs"][1]["departsText"], "8:00 AM")
+        self.assertEqual(data["journeys"][0]["legs"][1]["departs"], datetime.datetime(2026, 12, 1, 8, 0, tzinfo=TZ).timestamp())
+
+    def test_a_day_with_no_service_has_no_trips(self):
+        data = client().get(URL + "&mode=depart&date=2026-12-06&time=08:00").get_json()  # Sunday
+        self.assertEqual((data["state"], data["journeys"]), ("ok", []))
+
+    def test_arrive_by_leaves_as_late_as_possible(self):
+        data = client().get(URL + "&mode=arrive&time=08:40").get_json()
+        j = data["journeys"][0]
+        self.assertEqual(data["state"], "ok")
+        self.assertLessEqual(j["legs"][-1]["arrives"], datetime.datetime(2026, 11, 30, 8, 40, tzinfo=TZ).timestamp())
+        buses = [l for l in j["legs"] if l["type"] == "bus"]
+        self.assertEqual([b["route"] for b in buses], ["1", "2"])
+        # the 8:12 route 2 bus arrives at 8:25; the next one (8:32) would arrive at 8:45, too late
+        self.assertEqual(buses[1]["arrivesText"], "8:25 AM")
+        self.assertEqual(buses[0]["departsText"], "8:00 AM")
+
+    def test_arrive_by_too_early_finds_nothing(self):
+        data = client().get(URL + "&mode=arrive&time=08:05").get_json()
+        self.assertEqual((data["state"], data["journeys"]), ("ok", []))
+
+    def test_a_time_that_has_passed(self):
+        data = client().get(URL + "&mode=depart&time=06:00").get_json()
+        self.assertEqual((data["state"], data["journeys"]), ("past", []))
+
+    def test_bad_times(self):
+        c = client()
+        for q in ("&mode=arrive", "&mode=soon&time=08:00", "&time=25:00", "&time=abc", "&date=2026-12-01",
+                  "&time=08:00&date=2027-06-01", "&time=08:00&date=2026-11-29"):
+            self.assertEqual(c.get(URL + q).status_code, 400, q)
+            c = client()  # a fresh client each time, since the plan rate limit is tiny here
+
+
 if __name__ == "__main__":
     unittest.main()

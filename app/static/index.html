@@ -108,6 +108,18 @@
             </div>
             <ul id="trip-to-results" class="trip-options"></ul>
           </div>
+          <div class="trip-field trip-when">
+            <label for="trip-mode">When</label>
+            <div class="row">
+              <select id="trip-mode">
+                <option value="now">Leave now</option>
+                <option value="depart">Leave at</option>
+                <option value="arrive">Arrive by</option>
+              </select>
+              <input id="trip-date" type="date" aria-label="Day" hidden>
+              <input id="trip-time" type="time" aria-label="Time" hidden>
+            </div>
+          </div>
           <div class="row">
             <button id="trip-go" type="submit" class="action">Find trips</button>
             <button id="trip-swap" type="button" class="plain">Swap</button>
@@ -116,7 +128,7 @@
         <p id="trip-message" class="fine" role="status" hidden></p>
         <ul id="trip-list" class="trip-options"></ul>
         <ol id="trip-steps" class="trip-steps"></ol>
-        <p class="fine">Trips use the agency's schedule for leaving now, with how late a bus is running when the agency reports it. Addresses are searched on OpenStreetMap.</p>
+        <p class="fine">Trips use the agency's schedule. You can plan to leave now, leave at a time, or arrive by a time, up to two weeks ahead. For trips in the next couple of hours, a bus shows how late it is running when the agency reports it. Addresses are searched on OpenStreetMap.</p>
       </section>
 
       <section id="near" class="panel sheet" hidden aria-labelledby="near-title">

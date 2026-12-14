@@ -1138,6 +1138,7 @@
   $("trip-form").addEventListener("submit", function (e) {
     e.preventDefault();
     if (tripBusy || !system) return;
+    if ($("trip-mode").value !== "now" && (!$("trip-date").value || !$("trip-time").value)) { tripMessage("Choose a day and time.", true); return; }
     tripBusy = true;
     $("trip-go").disabled = true;
     tripMessage("Looking up your places...");
@@ -1186,10 +1187,35 @@
   $("trip-from-map").addEventListener("click", function () { startTripPicking("from"); });
   $("trip-to-map").addEventListener("click", function () { startTripPicking("to"); });
 
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+
+  function localDateText(d) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
+
+  // Shows or hides the day and time boxes, filling in sensible values the first time.
+  function syncWhen() {
+    var mode = $("trip-mode").value;
+    $("trip-date").hidden = $("trip-time").hidden = mode === "now";
+    if (mode === "now") return;
+    var soon = new Date(Date.now() + (mode === "arrive" ? 60 : 15) * 60000);
+    soon.setMinutes(Math.ceil(soon.getMinutes() / 5) * 5, 0, 0);
+    var last = new Date(Date.now() + 14 * 86400000);
+    $("trip-date").min = localDateText(new Date());
+    $("trip-date").max = localDateText(last);
+    if (!$("trip-date").value) $("trip-date").value = localDateText(soon);
+    if (!$("trip-time").value) $("trip-time").value = pad2(soon.getHours()) + ":" + pad2(soon.getMinutes());
+  }
+  $("trip-mode").addEventListener("change", syncWhen);
+
+  function whenQuery() {
+    var mode = $("trip-mode").value;
+    if (mode === "now") return "";
+    return "&mode=" + mode + "&date=" + encodeURIComponent($("trip-date").value) + "&time=" + encodeURIComponent($("trip-time").value);
+  }
+
   function planTrip(attempt) {
     clearTimeout(tripState.retry);
     if (!system || !tripState.from || !tripState.to) return;
-    var q = systemQuery() + "&flat=" + tripState.from.lat + "&flon=" + tripState.from.lon + "&tlat=" + tripState.to.lat + "&tlon=" + tripState.to.lon;
+    var q = systemQuery() + "&flat=" + tripState.from.lat + "&flon=" + tripState.from.lon + "&tlat=" + tripState.to.lat + "&tlon=" + tripState.to.lon + whenQuery();
     tripMessage(attempt ? "Loading " + system.name + "'s schedule. This takes a moment the first time..." : "Finding trips...");
     fetch("/api/plan?" + q, { cache: "no-store" })
       .then(function (response) {
@@ -1207,17 +1233,27 @@
         if (body.state === "off") { tripMessage("Trip planning is not available for " + system.name + " yet.", true); return; }
         if (body.state === "failed") { tripMessage("The schedule could not be loaded, so trips cannot be planned right now." + (body.detail ? " (" + body.detail + ")" : ""), true); return; }
         if (body.state === "outside") { tripMessage(body.note || "That place is too far away.", true); return; }
+        if (body.state === "past") { tripMessage(body.note || "That time has already passed.", true); $("trip-list").textContent = ""; $("trip-steps").textContent = ""; clearTripDrawing(); return; }
         tripState.journeys = body.journeys || [];
         tripState.now = body.now || Math.round(Date.now() / 1000);
         tripState.selected = 0;
         if (!tripState.journeys.length) {
-          tripMessage("No bus trip found from there to there right now. The stops may be too far to walk to, or buses may have stopped for the night.", true);
+          tripMessage(body.mode === "arrive"
+            ? "No bus trip gets you there by then. Try a later time."
+            : $("trip-mode").value === "now"
+              ? "No bus trip found from there to there right now. The stops may be too far to walk to, or buses may have stopped for the night."
+              : "No bus trip found from there to there at that time. The stops may be too far to walk to, or buses may not run then.", true);
           $("trip-list").textContent = "";
           $("trip-steps").textContent = "";
           clearTripDrawing();
           return;
         }
         tripMessage("");
+        if (body.target && body.mode) {
+          var target = new Date(body.target * 1000);
+          tripMessage((body.mode === "arrive" ? "Arriving by " : "Leaving after ") +
+            target.toLocaleString([], { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }));
+        }
         renderTripList();
         selectJourney(0);
       })
@@ -1280,7 +1316,7 @@
         }
         if (bi === 1 || idx === 1) {
           var away = minutesAway(l.departs + (typeof l.delayMinutes === "number" ? l.delayMinutes * 60 : 0));
-          board.appendChild(document.createTextNode(away === 0 ? ", leaving now." : ", in " + away + " min."));
+          if (away <= 180) board.appendChild(document.createTextNode(away === 0 ? ", leaving now." : ", in " + away + " min."));
         }
         item.appendChild(board);
         item.appendChild(el("div", "", "Get off at " + l.to.name + " at " + l.arrivesText + " (" + l.stopCount + (l.stopCount === 1 ? " stop)." : " stops).")));

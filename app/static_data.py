@@ -193,6 +193,9 @@ class StaticStore:
         self._route_stops = {}
         self._route_stops_loaded = None
         self.planner = None
+        self._alt = None  # a planner for one other day (a trip planned for later), kept one at a time
+        self._alt_building = False
+        self._alt_failed = None  # (day, detail)
         self._planner_building = False
         self._planner_failed = None
         self.planner_error = None
@@ -251,6 +254,59 @@ class StaticStore:
         if self.planner_status == "loading" and self._zip_path and self._loaded is not None:
             self._start_planner()
         return None
+
+    def planner_for(self, day):
+        """(planner, status) for a given date. Today's planner is always kept; one other day is
+        built when asked for and kept until a different day is asked for. status is ready,
+        loading, failed or off."""
+        if day == self._today():
+            planner = self.get_planner()
+            return planner, ("ready" if planner is not None else self.planner_status)
+        if not self.url or not self.s.planner_enabled:
+            return None, "off"
+        with self._lock:
+            alt, failed = self._alt, self._alt_failed
+        if alt is not None and alt.day == day:
+            return alt, "ready"
+        if failed is not None and failed[0] == day and self.clock() - failed[2] < self.s.static_retry_seconds:
+            return None, "failed"
+        if self._zip_path and self._loaded is not None:
+            self._start_alt(day)
+            with self._lock:
+                alt, failed = self._alt, self._alt_failed
+            if alt is not None and alt.day == day:  # built at once (no background thread)
+                return alt, "ready"
+            if failed is not None and failed[0] == day:
+                return None, "failed"
+        return None, "loading"
+
+    def _start_alt(self, day):
+        with self._lock:
+            if self._alt_building or not self._zip_path or not os.path.exists(self._zip_path):
+                return
+            self._alt_building = True
+            self._alt = None  # free the old one first so two extra days are never held at once
+        if self.background:
+            threading.Thread(target=self._build_alt, args=(day,), daemon=True).start()
+        else:
+            self._build_alt(day)
+
+    def _build_alt(self, day):
+        result, failed = None, None
+        try:
+            with self._lock:
+                stops, routes, path = self._stops, self._routes, self._zip_path
+            planner = Planner()
+            with zipfile.ZipFile(path) as archive:
+                planner.build(archive, stops, routes, day)
+            result = planner
+        except Exception as err:
+            logging.getLogger("bustracker").exception("Trip planner for %s could not be built", day)
+            failed = (day, "%s: %s" % (type(err).__name__, str(err)[:120]), self.clock())
+        with self._lock:
+            self._alt_building = False
+            self._alt = result
+            self._alt_failed = failed
 
     def _start_planner(self):
         with self._lock:
@@ -380,6 +436,8 @@ class StaticStore:
                     if old and old != path and os.path.exists(old):
                         os.unlink(old)
                     self._planner_failed = None
+                    with self._lock:
+                        self._alt, self._alt_failed = None, None  # built from the old file
                     self._build_planner_now()
             except BaseException:
                 if self._zip_path != path and os.path.exists(path):

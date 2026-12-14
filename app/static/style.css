@@ -604,3 +604,8 @@ button.plain {
 .trip-steps li { margin: 0.4rem 0; padding-left: 0.6rem; border-left: 5px solid var(--line); }
 .trip-steps .late { color: var(--bad); font-weight: 700; }
 .trip-steps .when { font-weight: 800; }
+
+.trip-when [hidden] { display: none; }
+.trip-when select, .trip-when input { font: inherit; min-height: 2.4rem; }
+.trip-when select { flex: 1 1 100%; }
+.trip-when input[type="date"], .trip-when input[type="time"] { flex: 1 1 8rem; min-width: 0; width: auto; }

@@ -45,11 +45,13 @@ the page, so there is always something to see.
     your browser, separately for each transit system, and listed under **Favorites**.
 
 12. **Directions.** Type where you are and where you want to go (or use your location, or tap the
-    map). The app lists the fastest bus trips leaving now, up to 2 transfers, with walking at each
+    map). The app lists the fastest bus trips, up to 2 transfers, with walking at each
     end. Each option shows the buses to take, when to board and arrive, and how late a bus is
     running if the agency reports it. The chosen trip is drawn on the map: each bus in its own
-    color, walking dotted. It uses the agency's schedule (GTFS), kept in compact form in memory
-    for today only. Set `TRIP_PLANNER=off` to turn it off, and `TIMEZONE` if the agency is not in
+    color, walking dotted. Choose Leave now, Leave at or Arrive by (any day up to two weeks ahead);
+    Arrive by finds the latest trip that still gets you there in time. It uses the agency's
+    schedule (GTFS), kept in compact form in memory for today, plus one other day at a time when
+    you plan ahead. Set `TRIP_PLANNER=off` to turn it off, and `TIMEZONE` if the agency is not in
     Toronto time.
 
 ## Privacy and safety
