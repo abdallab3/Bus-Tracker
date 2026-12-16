@@ -132,6 +132,54 @@ class Planning(unittest.TestCase):
         self.assertEqual(out["arrives"], 1_000_000 + j[-1]["end"])
 
 
+class LateBuses(unittest.TestCase):
+    A, D = (43.7001, -79.4001), (43.7201, -79.3901)
+
+    def test_a_delay_that_breaks_a_connection_changes_the_trip(self):
+        p = built()
+        on_time = p.plan(self.A, self.D, 7 * H + 55 * 60)[0]
+        self.assertEqual(on_time[-1]["start"], 8 * H + 25 * 60)  # 8:25 as scheduled
+        late = p.plan(self.A, self.D, 7 * H + 55 * 60, delays={"r1-0": 600, "r1-1": 600, "r1-2": 600})[0]
+        # every route 1 bus that could reach the 8:12 transfer is now late, so the 8:32 route 2 bus is used
+        self.assertGreaterEqual(late[-1]["start"], 8 * H + 45 * 60)
+
+    def test_a_late_bus_shows_its_new_time_and_the_delay(self):
+        p = built()
+        j = p.plan(self.A, self.D, 7 * H + 55 * 60, delays={"r2-0": 300})[0]
+        out = p.describe(j, 0, lambda t: "%d:%02d" % (t // H, t % H // 60))
+        second = [l for l in out["legs"] if l["type"] == "bus"][1]
+        self.assertEqual((second["departsText"], second["delayMinutes"], second["scheduledDepartsText"]), ("8:17", 5, "8:12"))
+        self.assertEqual(second["arrivesText"], "8:30")
+
+    def test_walking_and_waiting_are_totalled(self):
+        p = built()
+        out = p.describe(p.plan(self.A, self.D, 7 * H + 55 * 60)[0], 0, lambda t: "x")
+        walk = sum(l["minutes"] for l in out["legs"] if l["type"] == "walk")
+        self.assertEqual(out["walkMinutes"], walk)
+        # route 1 gets off at Bravo at 8:05 and the route 2 bus leaves at 8:12: 7 minutes of waiting
+        # (less the short walk between the two stops)
+        self.assertGreaterEqual(out["waitMinutes"], 4)
+        self.assertLessEqual(out["waitMinutes"], 7)
+
+    def test_a_bus_that_is_not_late_has_no_delay_field(self):
+        p = built()
+        out = p.describe(p.plan(self.A, self.D, 7 * H + 55 * 60)[0], 0, lambda t: "x")
+        self.assertTrue(all("delayMinutes" not in l for l in out["legs"]))
+
+    def test_delay_map_takes_late_trips_only(self):
+        p = built()
+        midnight = 1_000_000
+        updates = [
+            {"trip": "r1-0", "stops": [{"stop": "A", "delay": 120, "time": None}]},
+            {"trip": "r1-1", "stops": [{"stop": "A", "delay": 0, "time": None}]},
+            {"trip": "r1-2", "stops": [{"stop": "A", "delay": -90, "time": None}]},
+            {"trip": "r1-3", "stops": [{"stop": "A", "delay": 99999, "time": None}]},
+            # only a time: r2-0 leaves Bravo North at 8:12, here predicted at 8:15
+            {"trip": "r2-0", "stops": [{"stop": "B2", "delay": None, "time": midnight + 8 * H + 15 * 60}]},
+        ]
+        self.assertEqual(p.delay_map(updates, midnight), {"r1-0": 120, "r1-3": 1800, "r2-0": 180})
+
+
 class Loading(unittest.TestCase):
     def test_blank_times_are_filled_in(self):
         trips = [("R1", "WK", "t", "x")]

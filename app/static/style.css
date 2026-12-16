@@ -609,3 +609,4 @@ button.plain {
 .trip-when select, .trip-when input { font: inherit; min-height: 2.4rem; }
 .trip-when select { flex: 1 1 100%; }
 .trip-when input[type="date"], .trip-when input[type="time"] { flex: 1 1 8rem; min-width: 0; width: auto; }
+.trip-steps .wait-step { border-left: 4px dotted #8a8f98; color: #555b66; font-style: italic; }

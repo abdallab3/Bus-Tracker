@@ -1274,7 +1274,8 @@
       card.setAttribute("aria-pressed", i === tripState.selected ? "true" : "false");
       var title = j.legs.length === 1 ? "Walk " + j.minutes + " min" : j.departsText + " → " + j.arrivesText;
       card.appendChild(el("strong", "", title));
-      var detail = j.legs.length === 1 ? "No bus needed." : j.minutes + " min · " + (j.transfers ? j.transfers + (j.transfers === 1 ? " transfer" : " transfers") : "no transfer");
+      var detail = j.legs.length === 1 ? "No bus needed." : j.minutes + " min · " + (j.transfers ? j.transfers + (j.transfers === 1 ? " transfer" : " transfers") : "no transfer") +
+        " · " + j.walkMinutes + " min walking" + (j.waitMinutes >= 1 ? " · " + j.waitMinutes + " min waiting" : "");
       card.appendChild(el("span", "fine", detail));
       var chips = el("div", "trip-chips");
       var bi = 0;
@@ -1304,6 +1305,13 @@
         item.appendChild(el("span", "", "Walk " + l.minutes + " min to " + target + "."));
         item.style.borderLeftColor = "#8a8f98";
       } else {
+        var before = idx > 0 ? journey.legs[idx - 1] : null;
+        var gap = before ? Math.round((l.departs - before.arrives) / 60) : 0;
+        if (gap >= 2) {
+          var waitItem = el("li", "wait-step");
+          waitItem.appendChild(el("span", "", "Wait " + gap + " min at " + (l.from.name || "the stop") + "."));
+          steps.appendChild(waitItem);
+        }
         var color = busColor(bi++);
         item.style.borderLeftColor = color;
         var head = el("strong", "", "Take " + l.route + (l.routeName ? " " + l.routeName : "") + (l.headsign ? " toward " + l.headsign : ""));
@@ -1311,11 +1319,11 @@
         var board = el("div");
         board.appendChild(document.createTextNode("Board at " + l.from.name + " at "));
         board.appendChild(el("span", "when", l.departsText));
-        if (typeof l.delayMinutes === "number" && Math.abs(l.delayMinutes) >= 2) {
-          board.appendChild(el("span", "late", l.delayMinutes > 0 ? " (running " + l.delayMinutes + " min late)" : " (running " + (-l.delayMinutes) + " min early)"));
+        if (typeof l.delayMinutes === "number" && l.delayMinutes >= 1) {
+          board.appendChild(el("span", "late", " (running " + l.delayMinutes + " min late; scheduled " + (l.scheduledDepartsText || "earlier") + ")"));
         }
         if (bi === 1 || idx === 1) {
-          var away = minutesAway(l.departs + (typeof l.delayMinutes === "number" ? l.delayMinutes * 60 : 0));
+          var away = minutesAway(l.departs);
           if (away <= 180) board.appendChild(document.createTextNode(away === 0 ? ", leaving now." : ", in " + away + " min."));
         }
         item.appendChild(board);

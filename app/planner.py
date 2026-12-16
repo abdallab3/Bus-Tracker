@@ -27,6 +27,7 @@ TRANSFER_METERS = 250  # farthest to walk between two stops when changing buses
 TRANSFER_SECONDS = 45  # time needed to change buses at one stop
 MAX_RIDES = 3  # bus rides in one trip (so up to 2 transfers)
 HORIZON = 6 * 3600  # do not look further than this far ahead
+MAX_DELAY = 30 * 60  # a bus reported later than this is treated as this late
 EARLY_TOMORROW = 4 * 3600  # tomorrow's trips are kept only up to this hour
 MAX_TRIPS = 400_000
 MAX_TIMES = 12_000_000
@@ -288,9 +289,12 @@ class Planner:
 
     # ---------------------------------------------------------------- planning
 
-    def plan(self, origin, destination, start, limit=3):
+    def plan(self, origin, destination, start, limit=3, delays=None):
         """Journeys from origin to destination (each (lat, lon)), leaving at `start` seconds
-        after midnight of the planner's day. Returns a list of journeys, each a list of legs."""
+        after midnight of the planner's day. `delays` maps a trip id to how many seconds late it is
+        running, so a connection that the delay would break is not suggested. Returns a list of
+        journeys, each a list of legs."""
+        late = (lambda trip: delays.get(trip.trip_id, 0)) if delays else (lambda trip: 0)
         if self.day is None:
             raise PlannerError("not ready")
         olat, olon = origin
@@ -329,22 +333,22 @@ class Planner:
             bound = best_dest[0][0] if best_dest[0] else horizon
             for pi, first in scan.items():
                 pattern = self.patterns[pi]
-                trip, board_pos, board_label = None, None, None
+                trip, board_pos, board_label, shift = None, None, None, 0
                 for pos in range(first, len(pattern.stops)):
                     stop = pattern.stops[pos]
                     if trip is not None:
-                        arrival = trip.arr[pos]
+                        arrival = trip.arr[pos] + shift
                         if arrival < min(best[stop][0] if stop in best else horizon, bound, horizon):
-                            label = (arrival, "bus", (pi, trip, board_pos, pos), board_label)
+                            label = (arrival, "bus", (pi, trip, board_pos, pos, shift), board_label)
                             best[stop] = label
                             reached[stop] = label
                     held = frozen.get(stop)
                     if held is not None:
                         wait = held[0] + (TRANSFER_SECONDS if held[1] == "bus" else 0)
-                        if trip is None or wait < trip.dep[pos]:
-                            found = self._earliest(pattern, pos, wait)
+                        if trip is None or wait < trip.dep[pos] + shift:
+                            found = self._earliest(pattern, pos, wait, delays)
                             if found is not None and (trip is not found):
-                                trip, board_pos, board_label = found, pos, held
+                                trip, board_pos, board_label, shift = found, pos, held, late(found)
             # walking between nearby stops
             walked = {}
             for stop, label in reached.items():
@@ -378,7 +382,7 @@ class Planner:
         out.extend(journeys)
         return out[:limit]
 
-    def plan_arriving(self, origin, destination, deadline, earliest=0, limit=3, budget=4.0):
+    def plan_arriving(self, origin, destination, deadline, earliest=0, limit=3, budget=4.0, delays=None):
         """Journeys that get there by `deadline` (seconds after midnight), leaving as late as they
         can. Leaving later never gets you there sooner, so it searches for the latest start time
         that still makes it. `earliest` is the soonest the rider could leave. Gives up refining
@@ -389,7 +393,7 @@ class Planner:
         low = max(earliest, deadline - HORIZON + 600)
 
         def arrives_by(start):
-            found = [j for j in self.plan(origin, destination, start, limit=limit) if j[-1]["end"] <= deadline]
+            found = [j for j in self.plan(origin, destination, start, limit=limit, delays=delays) if j[-1]["end"] <= deadline]
             return found
 
         best = arrives_by(low)
@@ -405,15 +409,20 @@ class Planner:
                 high = mid
         return best
 
-    def _earliest(self, pattern, pos, ready):
+    def _earliest(self, pattern, pos, ready, delays=None):
+        """The first trip that leaves stop number `pos` at or after `ready` (counting how late it runs)."""
         trips = pattern.trips
+        target = ready - (MAX_DELAY if delays else 0)
         lo, hi = 0, len(trips)
         while lo < hi:
             mid = (lo + hi) // 2
-            if trips[mid].dep[pos] < ready:
+            if trips[mid].dep[pos] < target:
                 lo = mid + 1
             else:
                 hi = mid
+        if delays:
+            while lo < len(trips) and trips[lo].dep[pos] + delays.get(trips[lo].trip_id, 0) < ready:
+                lo += 1
         return trips[lo] if lo < len(trips) else None
 
     def _legs(self, label, total, stop, egress_dist, dest, origin, start):
@@ -434,15 +443,47 @@ class Planner:
                 legs.append({"type": "walk", "from": ("stop", a), "to": ("stop", b),
                              "seconds": self.walk_seconds(dist), "start": arrival - self.walk_seconds(dist), "end": arrival})
             else:
-                pi, trip, board, alight = data
+                pi, trip, board, alight, shift = data
                 pattern = self.patterns[pi]
                 legs.append({"type": "bus", "route_id": pattern.route_id, "trip": trip, "pattern": pattern,
-                             "board": board, "alight": alight, "start": trip.dep[board], "end": trip.arr[alight]})
+                             "board": board, "alight": alight, "shift": shift,
+                             "start": trip.dep[board] + shift, "end": trip.arr[alight] + shift})
         legs.append({"type": "walk", "from": ("stop", stop), "to": ("place", dest[0], dest[1]),
                      "seconds": self.walk_seconds(egress_dist), "start": label[0], "end": total})
         return legs
 
     # ---------------------------------------------------------------- describing
+
+    def delay_map(self, updates, midnight):
+        """How many seconds late each trip in the live trip updates is running (only trips that are
+        late, up to MAX_DELAY). A trip's delay is taken from its first listed stop; when the feed
+        gives only a time there, it is compared with the schedule. `midnight` is the epoch time of
+        the planner's day start."""
+        out, needs = {}, {}
+        for u in updates:
+            trip_id = u.get("trip")
+            if not trip_id or not u.get("stops"):
+                continue
+            first = u["stops"][0]
+            if first.get("delay") is not None:
+                if first["delay"] > 0:
+                    out[trip_id] = min(int(first["delay"]), MAX_DELAY)
+            elif first.get("time") is not None:
+                needs[trip_id] = (first["stop"], first["time"])
+        if needs:
+            for pattern in self.patterns:
+                for trip in pattern.trips:
+                    want = needs.get(trip.trip_id)
+                    if want is None:
+                        continue
+                    try:
+                        pos = [self.stop_ids[i] for i in pattern.stops].index(want[0])
+                    except ValueError:
+                        continue
+                    late = want[1] - (midnight + trip.dep[pos])
+                    if late > 0:
+                        out[trip.trip_id] = min(int(late), MAX_DELAY)
+        return out
 
     def point(self, ref):
         if ref[0] == "stop":
@@ -479,13 +520,21 @@ class Planner:
                 "to": self.point(("stop", pattern.stops[leg["alight"]])),
                 "stopCount": len(stops) - 1,
                 "path": [[self.stop_lat[i], self.stop_lon[i]] for i in stops],
-                "departs": midnight + trip.dep[leg["board"]],
-                "arrives": midnight + trip.arr[leg["alight"]],
+                "departs": midnight + leg["start"],
+                "arrives": midnight + leg["end"],
             })
+            if leg.get("shift", 0) >= 60:  # running late: the times above already include it
+                legs[-1]["delayMinutes"] = round(leg["shift"] / 60)
+                legs[-1]["scheduledDepartsText"] = clock_text(midnight + trip.dep[leg["board"]])
         if len(legs) >= 2 and legs[0]["type"] == "walk" and legs[1]["type"] == "bus":
             # leave just in time for the first bus, not at the moment of asking
             legs[0]["departs"] = legs[1]["departs"] - legs[0]["minutes"] * 60
             legs[0]["arrives"] = legs[1]["departs"]
+        walking = sum(l["minutes"] for l in legs if l["type"] == "walk")
+        waiting = 0
+        for i, leg in enumerate(legs):
+            if leg["type"] == "bus" and i > 0:
+                waiting += max(0, leg["departs"] - legs[i - 1]["arrives"])
         for leg in legs:
             leg["departsText"] = clock_text(leg["departs"])
             leg["arrivesText"] = clock_text(leg["arrives"])
@@ -494,5 +543,7 @@ class Planner:
             "departsText": legs[0]["departsText"], "arrivesText": legs[-1]["arrivesText"],
             "minutes": max(1, round((legs[-1]["arrives"] - legs[0]["departs"]) / 60)),
             "transfers": max(0, sum(1 for l in legs if l["type"] == "bus") - 1),
+            "walkMinutes": walking,
+            "waitMinutes": round(waiting / 60),
             "legs": legs,
         }

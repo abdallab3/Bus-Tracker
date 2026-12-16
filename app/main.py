@@ -444,30 +444,15 @@ def create_app(settings=None, feed=None, riders=None, clock=time.time, environ=N
         return {"mode": mode, "day": day, "today": today, "midnight": midnight, "epoch": epoch,
                 "past": epoch < now - 120}, None
 
-    def add_live_delays(system_id, journeys):
-        """Mark each bus with how late it is running, when the trip updates feed says so."""
+    def live_delays(system_id, planner, midnight):
+        """{trip id: seconds late} from the trip updates feed, or {} when it is not available."""
         feed = registry.trips(system_id)
         if feed is None:
-            return
+            return {}
         updates, status = feed.read()
         if status["updated"] is None:
-            return
-        by_trip = {u["trip"]: u for u in updates if u["trip"]}
-        for journey in journeys:
-            for leg in journey["legs"]:
-                if leg["type"] != "bus":
-                    continue
-                update = by_trip.get(leg["tripId"])
-                if update is None:
-                    continue
-                for stop in update["stops"]:
-                    if stop["stop"] == leg["from"]["stopId"]:
-                        delay = stop["delay"]
-                        if delay is None and stop["time"] is not None:
-                            delay = stop["time"] - leg["departs"]
-                        if delay is not None:
-                            leg["delayMinutes"] = round(delay / 60)
-                        break
+            return {}
+        return planner.delay_map(updates, midnight)
 
     @app.get("/api/plan")
     def plan():
@@ -504,14 +489,14 @@ def create_app(settings=None, feed=None, riders=None, clock=time.time, environ=N
             return jsonify(state=state, journeys=[], detail=detail or "")
         midnight = when["midnight"]
         seconds = int(when["epoch"] - midnight)
+        # how late buses are running only means something for today's trips
+        delays = live_delays(system.id, planner, midnight) if when["day"] == when["today"] else {}
         if when["mode"] == "arrive":
             earliest = max(0, int(now - midnight)) if when["day"] == when["today"] else 0
-            raw = planner.plan_arriving(origin, destination, seconds, earliest)
+            raw = planner.plan_arriving(origin, destination, seconds, earliest, delays=delays)
         else:
-            raw = planner.plan(origin, destination, seconds)
+            raw = planner.plan(origin, destination, seconds, delays=delays)
         journeys = [planner.describe(j, midnight, local_clock) for j in raw]
-        if when["day"] == when["today"]:
-            add_live_delays(system.id, [j for j in journeys if j["legs"][0]["departs"] <= now + 2 * 3600])
         resp = jsonify(state="ok", journeys=journeys, now=int(now), mode=when["mode"], target=int(when["epoch"]))
         resp.headers["Cache-Control"] = "no-store"
         return resp
